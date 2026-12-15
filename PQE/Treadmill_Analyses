@@ -1,0 +1,108 @@
+library(tidyverse)
+library(emmeans)
+
+# Exclude antibiotic-cocktail control
+d <- running_df %>%
+  filter(Group != "LUBAC Cocktail-with ABX") %>%
+  mutate(Group = droplevels(Group))
+
+# Compare selected treatments with PBS
+fit <- aov(Endurance ~ Group, data = d)
+
+tests <- as.data.frame(
+  contrast(
+    emmeans(fit, ~ Group),
+    method = "trt.vs.ctrl",
+    ref = 1,
+    adjust = "dunnettx"
+  )
+)
+
+# Prepare comparison brackets and labels
+yr <- diff(range(d$Endurance, na.rm = TRUE))
+if (yr == 0) yr <- 1
+
+ann <- tests %>%
+  mutate(
+    Group = case_when(
+      str_detect(contrast, fixed("L. Johnsonii")) ~ "L. Johnsonii",
+      str_detect(contrast, fixed("V. Atypica")) ~ "V. Atypica",
+      str_detect(contrast, fixed("LUBAC Cocktail")) ~ "LUBAC Cocktail"
+    )
+  ) %>%
+  filter(!is.na(Group)) %>%
+  mutate(
+    x1 = 1,
+    x2 = match(Group, levels(d$Group)),
+    y = max(d$Endurance, na.rm = TRUE) + row_number() * 0.12 * yr,
+    label = case_when(
+      p.value < .001 ~ "***",
+      p.value < .01  ~ "**",
+      p.value < .05  ~ "*",
+      TRUE ~ "ns"
+    )
+  )
+
+ggplot(d, aes(x = Group, y = Endurance, color = Group)) +
+  geom_jitter(width = 0.12, size = 2.6, alpha = 0.85) +
+  stat_summary(
+    fun = mean, geom = "point",
+    shape = 18, size = 4, color = "black"
+  ) +
+  stat_summary(
+    fun.data = mean_se, geom = "errorbar",
+    width = 0.16, color = "black"
+  ) +
+  geom_segment(
+    data = ann,
+    aes(x = x1, xend = x2, y = y, yend = y),
+    inherit.aes = FALSE
+  ) +
+  geom_segment(
+    data = ann,
+    aes(x = x1, xend = x1, y = y - .025 * yr, yend = y),
+    inherit.aes = FALSE
+  ) +
+  geom_segment(
+    data = ann,
+    aes(x = x2, xend = x2, y = y - .025 * yr, yend = y),
+    inherit.aes = FALSE
+  ) +
+  geom_text(
+    data = ann,
+    aes(x = (x1 + x2) / 2, y = y + .04 * yr, label = label),
+    inherit.aes = FALSE,
+    color = "black",
+    size = 4,
+    vjust = 0
+  ) +
+  scale_color_manual(values = c(
+    "PBS" = "#999999",
+    "L. Johnsonii" = "#3C91C9",
+    "V. Atypica" = "#F28E2B",
+    "A. Hadrus" = "#4EAD55",
+    "A. Caccae" = "#E15759",
+    "E. Hallii" = "#9B77C5",
+    "C. Catus" = "#A5796B",
+    "LUBAC Cocktail" = "#E377C2"
+  )) +
+  scale_y_continuous(
+    breaks = c(seq(0, 1750, by = 250), 1750),
+    expand = expansion(mult = 0)
+  ) +
+  coord_cartesian(
+    xlim = c(0.5, 8.5),
+    ylim = c(0, 1900),
+    expand = FALSE
+  ) +
+  labs(
+    title = "Treadmill Time to Exhaustion",
+    x = NULL,
+    y = "Time to Exhaustion (seconds)"
+  ) +
+  theme_classic(base_size = 13) +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1, color = "black"),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
