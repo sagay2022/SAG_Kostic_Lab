@@ -1,0 +1,95 @@
+library(ggplot2)
+library(dplyr)
+
+# 1. Define the isolate data, pathways, and gene presence
+df <- data.frame(
+  Species = c(
+    "Veillonella atypica",
+    "Anaerobutyricum hallii",
+    "Coprococcus catus",
+    "Anaerostipes hadrus",
+    "Anaerostipes caccae"
+  ),
+  Pathway = c(
+    "Propionate\n(Methylmalonyl-CoA)",
+    "Butyrate\n(Acetyl-CoA/Butyryl-CoA)",
+    "Propionate\n(Acrylate)",
+    "Butyrate\n(Acetyl-CoA/Butyryl-CoA)",
+    "Butyrate\n(Acetyl-CoA/Butyryl-CoA)"
+  ),
+  SCFA = c("Propionate", "Butyrate", "Propionate", "Butyrate", "Butyrate"),
+  D_LDH = c(1, 0, 0, 1, 0),
+  L_LDH = c(2, 3, 3, 2, 2),
+  Racemase = c(2, 2, 2, 0, 1),
+  stringsAsFactors = FALSE
+)
+
+# 2. Classify D, L, or DL based on Racemase presence
+df <- df %>%
+  mutate(
+    Lactate_Usage = case_when(
+      Racemase > 0 ~ "DL",
+      D_LDH > L_LDH ~ "D",
+      TRUE ~ "L"
+    )
+  )
+
+# 3. Expand to a complete grid (Species x SCFA) so absent pathways show cleanly
+plot_df <- expand.grid(
+  Species = rev(df$Species), # Keep top-to-bottom order matching your original plot
+  SCFA = c("Propionate", "Butyrate"),
+  stringsAsFactors = FALSE
+) %>%
+  left_join(df %>% select(Species, SCFA, Pathway, Lactate_Usage), by = c("Species", "SCFA")) %>%
+  mutate(
+    Fill_Status = ifelse(is.na(Lactate_Usage), "None", Lactate_Usage),
+    Tile_Label = case_when(
+      Pathway == "Propionate\n(Methylmalonyl-CoA)" ~ "Methylmalonyl-CoA",
+      Pathway == "Propionate\n(Acrylate)" ~ "Acrylate",
+      Pathway == "Butyrate\n(Acetyl-CoA/Butyryl-CoA)" ~ "Acetyl-CoA /\nButyryl-CoA",
+      TRUE ~ ""
+    )
+  )
+
+# 4. BioRender color palette
+biorender_colors <- c(
+  "D"    = "#2C4981",
+  "L"    = "#C03830",
+  "DL"   = "#8774B7",
+  "None" = "#E6ECF5" # Soft light gray-blue for non-produced SCFA
+)
+
+# 5. Plot the heatmap
+ggplot(plot_df, aes(x = SCFA, y = Species, fill = Fill_Status)) +
+  geom_tile(color = "white", linewidth = 1.5) +
+  geom_text(
+    aes(label = Tile_Label),
+    color = "white",
+    fontface = "bold",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+  scale_fill_manual(
+    name = "Lactate Utilization",
+    values = biorender_colors,
+    breaks = c("D", "L", "DL"),
+    labels = c(
+      "D"  = "D-Lactate",
+      "L"  = "L-Lactate",
+      "DL" = "D & L-Lactate"
+    )
+  ) +
+  scale_y_discrete(position = "right") + # Species names on the right to match your figure
+  labs(
+    x = "SCFA Produced",
+    y = NULL
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 15),
+    axis.text.x = element_text(face = "bold", color = "black", size = 12),
+    axis.text.y = element_text(face = "italic", color = "black", size = 12),
+    panel.grid = element_blank(),
+    legend.position = "right",
+    legend.title = element_text(face = "bold", size = 11)
+  )
