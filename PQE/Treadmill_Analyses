@@ -1,5 +1,85 @@
 library(tidyverse)
 library(emmeans)
+library(tibble)
+library(dplyr)
+
+running_df <- tribble(
+  ~Group,             ~Endurance, ~marked,
+  "PBS",                     630, FALSE,
+  "PBS",                     897, FALSE,
+  "PBS",                     937, FALSE,
+  "PBS",                     377, FALSE,
+  "PBS",                     949, FALSE,
+  "PBS",                     388, FALSE,
+  "PBS",                     885, FALSE,
+  "PBS",                     728, FALSE,
+  "PBS",                     634, FALSE,
+  "PBS",                     782, FALSE,
+  
+  "L. Johnsonii",            542, FALSE,
+  "L. Johnsonii",            557, FALSE,
+  "L. Johnsonii",            556, FALSE,
+  "L. Johnsonii",            409, FALSE,
+  "L. Johnsonii",            599, FALSE,
+  "L. Johnsonii",            417, FALSE,
+  "L. Johnsonii",            550, FALSE,
+  "L. Johnsonii",            616, FALSE,
+  "L. Johnsonii",            598, FALSE,
+  "L. Johnsonii",            573, FALSE,
+  
+  "V. Atypica",             1295, FALSE,
+  "V. Atypica",              875, FALSE,
+  "V. Atypica",             1216, FALSE,
+  "V. Atypica",              625, FALSE,
+  "V. Atypica",              726, FALSE,
+  "V. Atypica",              489, FALSE,
+  "V. Atypica",              747, FALSE,
+  "V. Atypica",              701, FALSE,
+  
+  "A. Hadrus",              1007, FALSE,
+  "A. Hadrus",               920, FALSE,
+  "A. Hadrus",               768, FALSE,
+  "A. Hadrus",               517, FALSE,
+  
+  "A. Caccae",              1244, FALSE,
+  "A. Caccae",              1198, FALSE,
+  "A. Caccae",               517, FALSE,
+  "A. Caccae",               410, TRUE,
+  "A. Caccae",               565, FALSE,
+  "A. Caccae",               898, FALSE,
+  
+  "E. Hallii",               850, FALSE,
+  "E. Hallii",               886, FALSE,
+  "E. Hallii",               967, FALSE,
+  "E. Hallii",               708, FALSE,
+  "E. Hallii",               648, FALSE,
+  "E. Hallii",              1208, FALSE,
+  
+  "C. Catus",                618, FALSE,
+  "C. Catus",                520, FALSE,
+  "C. Catus",                700, FALSE,
+  "C. Catus",                752, FALSE,
+  "C. Catus",                904, FALSE,
+  
+  "LUBAC Cocktail",         1182, FALSE,
+  "LUBAC Cocktail",         1128, FALSE,
+  "LUBAC Cocktail",         1161, FALSE,
+  "LUBAC Cocktail",          376, TRUE,
+  "LUBAC Cocktail",          961, FALSE,
+  "LUBAC Cocktail",         1161, FALSE,
+  "LUBAC Cocktail",         1197, FALSE,
+  "LUBAC Cocktail",         1146, FALSE,
+  "LUBAC Cocktail",         1231, FALSE
+) %>%
+  mutate(
+    Group = factor(
+      Group,
+      levels = c(
+        "PBS", "L. Johnsonii", "V. Atypica", "A. Hadrus",
+        "A. Caccae", "E. Hallii", "C. Catus", "LUBAC Cocktail"
+      )
+    )
+  )
 
 # Exclude antibiotic-cocktail control
 d <- running_df %>%
@@ -106,3 +186,145 @@ ggplot(d, aes(x = Group, y = Endurance, color = Group)) +
     axis.text.x = element_text(angle = 45, hjust = 1, color = "black"),
     plot.title = element_text(hjust = 0.5, face = "bold")
   )
+
+
+
+
+d <- running_df %>%
+  filter(Group %in% c("PBS", "L. Johnsonii", "V. Atypica")) %>%
+  mutate(Group = factor(
+    as.character(Group),
+    levels = c("PBS", "L. Johnsonii", "V. Atypica")
+  ))
+
+# All pairwise comparisons, Tukey-adjusted
+fit <- aov(Endurance ~ Group, data = d)
+tests <- as.data.frame(
+  pairs(emmeans(fit, ~ Group), adjust = "tukey")
+)
+
+# Bracket positions and significance labels
+yr <- diff(range(d$Endurance))
+ann <- tests %>%
+  mutate(
+    x1 = c(1, 1, 2),
+    x2 = c(2, 3, 3),
+    y = max(d$Endurance) + row_number() * 0.10 * yr,
+    label = case_when(
+      p.value < .001 ~ "***",
+      p.value < .01  ~ "**",
+      p.value < .05  ~ "*",
+      TRUE ~ "ns"
+    )
+  )
+
+# Plot individual mice, mean +/- SEM, and pairwise comparisons
+ggplot(d, aes(Group, Endurance, color = Group)) +
+  geom_jitter(width = 0.12, size = 2.6, alpha = 0.85) +
+  stat_summary(fun = mean, geom = "point",
+               shape = 18, size = 4, color = "black") +
+  stat_summary(fun.data = mean_se, geom = "errorbar",
+               width = 0.16, color = "black") +
+  geom_segment(data = ann,
+               aes(x = x1, xend = x2, y = y, yend = y),
+               inherit.aes = FALSE) +
+  geom_segment(data = ann,
+               aes(x = x1, xend = x1, y = y - .025 * yr, yend = y),
+               inherit.aes = FALSE) +
+  geom_segment(data = ann,
+               aes(x = x2, xend = x2, y = y - .025 * yr, yend = y),
+               inherit.aes = FALSE) +
+  geom_text(data = ann,
+            aes(x = (x1 + x2) / 2, y = y + .025 * yr, label = label),
+            inherit.aes = FALSE, color = "black", size = 4, vjust = 0) +
+  scale_color_manual(values = c(
+    "PBS" = "#999999",
+    "L. Johnsonii" = "#3C91C9",
+    "V. Atypica" = "#F28E2B"
+  )) +
+  scale_y_continuous(breaks = seq(0, 1750, 250),
+                     expand = expansion(mult = 0)) +
+  coord_cartesian(xlim = c(.4, 3.6), ylim = c(0, 1900), expand = FALSE) +
+  labs(title = "Treadmill Time to Exhaustion",
+       x = NULL, y = "Time to Exhaustion (seconds)") +
+  theme_classic(base_size = 13) +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 45, hjust = 1, color = "black"),
+        plot.title = element_text(hjust = 0.5, face = "bold"))
+
+# Print the adjusted test results
+tests
+
+d <- running_df %>%
+  filter(Group %in% c(
+    "PBS", "L. Johnsonii", "V. Atypica", "A. Hadrus",
+    "A. Caccae", "E. Hallii", "C. Catus"
+  )) %>%
+  mutate(Group = factor(as.character(Group), levels = c(
+    "PBS", "L. Johnsonii", "V. Atypica", "A. Hadrus",
+    "A. Caccae", "E. Hallii", "C. Catus"
+  )))
+
+fit <- aov(Endurance ~ Group, data = d)
+
+tests <- as.data.frame(contrast(
+  emmeans(fit, ~ Group),
+  method = "trt.vs.ctrl",
+  ref = 1,
+  adjust = "dunnettx"
+))
+
+yr <- diff(range(d$Endurance))
+if (yr == 0) yr <- 1
+
+ann <- tests %>%
+  mutate(
+    x1 = 1,
+    x2 = 2:7,
+    y = max(d$Endurance) + row_number() * 0.09 * yr,
+    label = case_when(
+      p.value < .001 ~ "***",
+      p.value < .01  ~ "**",
+      p.value < .05  ~ "*",
+      TRUE ~ "ns"
+    )
+  )
+
+ggplot(d, aes(Group, Endurance, color = Group)) +
+  geom_jitter(width = 0.12, size = 2.6, alpha = 0.85) +
+  stat_summary(fun = mean, geom = "point",
+               shape = 18, size = 4, color = "black") +
+  stat_summary(fun.data = mean_se, geom = "errorbar",
+               width = 0.16, color = "black") +
+  geom_segment(data = ann,
+               aes(x = x1, xend = x2, y = y, yend = y),
+               inherit.aes = FALSE) +
+  geom_segment(data = ann,
+               aes(x = x1, xend = x1, y = y - .025 * yr, yend = y),
+               inherit.aes = FALSE) +
+  geom_segment(data = ann,
+               aes(x = x2, xend = x2, y = y - .025 * yr, yend = y),
+               inherit.aes = FALSE) +
+  geom_text(data = ann,
+            aes(x = (x1 + x2) / 2, y = y + .025 * yr, label = label),
+            inherit.aes = FALSE, color = "black", size = 4, vjust = 0) +
+  scale_color_manual(values = c(
+    "PBS" = "#999999",
+    "L. Johnsonii" = "#3C91C9",
+    "V. Atypica" = "#F28E2B",
+    "A. Hadrus" = "#4EAD55",
+    "A. Caccae" = "#E15759",
+    "E. Hallii" = "#9B77C5",
+    "C. Catus" = "#A5796B"
+  )) +
+  scale_y_continuous(breaks = seq(0, 1750, 250),
+                     expand = expansion(mult = 0)) +
+  coord_cartesian(xlim = c(.5, 7.5), ylim = c(0, 1900), expand = FALSE) +
+  labs(title = "Treadmill Time to Exhaustion",
+       x = NULL, y = "Time to Exhaustion (seconds)") +
+  theme_classic(base_size = 13) +
+  theme(legend.position = "none",
+        axis.text.x = element_text(angle = 45, hjust = 1, color = "black"),
+        plot.title = element_text(hjust = .5, face = "bold"))
+
+tests
